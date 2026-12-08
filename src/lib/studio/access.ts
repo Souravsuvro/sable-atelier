@@ -1,8 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
+import { authMiddleware } from "@/lib/auth/middleware";
 
 const PRODUCT_ID = "prod_Dl18Nyx1ZDu2N";
 
 export const confirmMembership = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
   .validator((input: unknown) => {
     if (!input || typeof input !== "object") throw new Error("Invalid request");
     const email = (input as { email?: unknown }).email;

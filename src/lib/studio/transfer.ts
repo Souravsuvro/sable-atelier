@@ -2,6 +2,7 @@ import { DEFAULT_ROOM } from "@/lib/studio/catalog";
 import { clampNode, clampRoom } from "@/lib/studio/layout";
 import {
   FLOORS,
+  ITEM_TYPES,
   LIGHTS,
   WALL_FINISHES,
   makeId,
@@ -64,9 +65,7 @@ export function decodePlan(code: string): StudioScene | null {
       for (const row of parsed.n.slice(0, 24)) {
         if (!Array.isArray(row) || row.length < 6) continue;
         const [type, x, z, rotationY, scale, color] = row;
-        if (!oneOf(["sofa", "armchair", "coffee-table", "dining-table", "dining-chair", "floor-lamp", "plant", "bookshelf", "sideboard", "bed", "rug", "ottoman"] as const, type)) {
-          continue;
-        }
+        if (!oneOf(ITEM_TYPES, type)) continue;
         if (typeof x !== "number" || typeof z !== "number") continue;
         nodes.push(
           clampNode(

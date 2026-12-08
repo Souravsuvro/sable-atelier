@@ -1,13 +1,16 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { PanelRightClose, PanelRightOpen, Redo2, Smartphone, Undo2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { Wordmark } from "@/components/studio/boot";
 import { Inspector, Panel } from "@/components/studio/panel";
 import { Button } from "@/components/ui/button";
+import { UserButton } from "@/lib/auth/gates";
 import { confirmMembership } from "@/lib/studio/access";
 import { presetCalls } from "@/lib/studio/catalog";
 import { coverageRatio } from "@/lib/studio/layout";
 import { useStudio } from "@/lib/studio/store";
-import type { PresetName, SpaceKind } from "@/lib/studio/types";
+import { decodePlan, encodePlan } from "@/lib/studio/transfer";
+import type { FurnitureNode, PresetName, SpaceKind } from "@/lib/studio/types";
 
 const CHECKOUT = "https://whop.com/checkout/plan_HsFW7j49G6JqA";
 const OFFER_KEY = "sable-offer-seen";
@@ -33,17 +36,43 @@ function StageHold({ label }: { label: string }) {
   );
 }
 
-const PROGRAMS: { name: PresetName; title: string; line: string }[] = [
-  { name: "living", title: "House", line: "Living, dining, and sleep. North light, timber, and a clear center." },
-  { name: "office", title: "Office", line: "A work table, two chairs, and storage on the walls." },
-  { name: "workspace", title: "Workspace", line: "One desk, one chair, a lamp, and a case of books." },
-];
+function layersOf(nodes: FurnitureNode[]) {
+  return {
+    ambient: nodes.some((node) => node.type === "pendant"),
+    task: nodes.some((node) => node.type === "desk-lamp" || node.type === "floor-lamp"),
+    accent: nodes.some((node) => node.type === "sconce"),
+  };
+}
 
-function Offer({ onOpen }: { onOpen: (name: PresetName | null) => void }) {
+function StartSheet({ onOpen }: { onOpen: (name: PresetName | null) => void }) {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-3 sm:p-4">
+      <div className="pointer-events-auto mx-auto max-w-3xl rounded-3xl border border-line bg-ink p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs uppercase tracking-widest text-muted">Trial · no card</p>
+            <p className="mt-1 font-display text-2xl">Start with a space, then write the change.</p>
+          </div>
+          <button type="button" className="min-h-11 shrink-0 text-sm text-muted" onClick={() => onOpen(null)}>
+            Dismiss
+          </button>
+        </div>
+        <div className="mt-3 flex gap-2 overflow-x-auto">
+          {SITES.map((site) => (
+            <Button key={site.name} tone="line" className="shrink-0" onClick={() => onOpen(site.preset)}>
+              {site.title}
+            </Button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TrialLock() {
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
-  const preview = import.meta.env.DEV;
 
   async function confirm(event: FormEvent) {
     event.preventDefault();
@@ -59,9 +88,9 @@ function Offer({ onOpen }: { onOpen: (name: PresetName | null) => void }) {
       try {
         window.sessionStorage.setItem(MEMBER_KEY, "1");
       } catch {
-        /* embedded preview may block storage */
+        /* storage can be blocked */
       }
-      onOpen(null);
+      window.location.reload();
     } catch {
       setNote("Could not reach the membership check.");
     } finally {
@@ -71,58 +100,34 @@ function Offer({ onOpen }: { onOpen: (name: PresetName | null) => void }) {
 
   return (
     <div className="fixed inset-0 z-30 flex overflow-y-auto bg-ink text-cream">
-      <div className="mx-auto flex w-full max-w-3xl flex-col justify-between gap-10 px-6 py-8 sm:px-10 sm:py-12">
-        <div>
-          <p className="text-xs uppercase tracking-widest text-muted">Sable Atelier</p>
-          <h1 className="mt-4 max-w-xl font-display text-4xl leading-tight sm:text-5xl">Design the building by writing it.</h1>
-          <p className="mt-4 max-w-lg text-base text-muted">
-            Rooms, light, stairs, a roof, a front yard, and a garden. Upload the architect’s drawings. Say what should change and the model moves.
-          </p>
-          <div className="mt-8 grid gap-3 sm:grid-cols-3">
-            {PROGRAMS.map((program) => (
-              <button
-                key={program.name}
-                type="button"
-                className="rounded-2xl border border-line px-4 py-4 text-left transition-[border-color,background-color] duration-150 hover:border-brass hover:bg-line/40"
-                onClick={() => (preview ? onOpen(program.name) : window.open(CHECKOUT, "_blank", "noopener,noreferrer"))}
-              >
-                <span className="block font-display text-2xl">{program.title}</span>
-                <span className="mt-2 block text-sm text-muted">{program.line}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-col gap-4 border-t border-line pt-6">
-          <p className="max-w-md text-sm text-muted">Membership is £29 a month. The model stays locked until Whop confirms the email you paid with.</p>
-          <div className="flex flex-wrap gap-2">
-            <a className="inline-flex min-h-11 items-center rounded-full bg-brass px-4 text-sm font-medium text-ink" href={CHECKOUT} target="_blank" rel="noreferrer">
-              Subscribe
-            </a>
-            {preview ? (
-              <button type="button" className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm text-cream" onClick={() => onOpen(null)}>
-                Preview the model
-              </button>
-            ) : null}
-          </div>
-          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => void confirm(event)}>
-            <label className="sr-only" htmlFor="member-email">
-              Membership email
-            </label>
-            <input
-              id="member-email"
-              type="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="Email used at checkout"
-              className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-base text-cream outline-none focus:border-brass"
-            />
-            <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center justify-center rounded-full border border-line px-4 text-sm text-cream">
-              {pending ? "Checking…" : "Unlock"}
-            </button>
-          </form>
-          {note ? <p className="text-sm text-brass">{note}</p> : null}
-        </div>
+      <div className="mx-auto flex w-full max-w-lg flex-col gap-6 px-6 py-12">
+        <p className="text-xs uppercase tracking-widest text-muted">Trial complete</p>
+        <h1 className="font-display text-4xl">The week is over. The studio stays with a membership.</h1>
+        <p className="text-sm text-muted">£29 a month. The trial itself never asked for a card. Membership is paid on Whop.</p>
+        <a className="inline-flex min-h-11 items-center justify-center rounded-full bg-brass px-4 text-sm font-medium text-ink" href={CHECKOUT} target="_blank" rel="noreferrer">
+          Continue with membership
+        </a>
+        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => void confirm(event)}>
+          <label className="sr-only" htmlFor="member-email">
+            Membership email
+          </label>
+          <input
+            id="member-email"
+            type="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="Email used at checkout"
+            className="h-11 min-w-0 flex-1 rounded-full border border-line bg-ink px-4 text-base outline-none focus:border-brass"
+          />
+          <button type="submit" disabled={pending} className="inline-flex min-h-11 items-center justify-center rounded-full border border-line px-4 text-sm">
+            {pending ? "Checking…" : "Unlock"}
+          </button>
+        </form>
+        {note ? <p className="text-sm text-brass">{note}</p> : null}
+        <Link to="/" className="text-sm text-muted">
+          Back to the practice
+        </Link>
       </div>
     </div>
   );
@@ -142,7 +147,7 @@ function usePlanReady() {
   return ready;
 }
 
-export function StudioApp() {
+export function StudioApp({ trialEnded = false }: { trialEnded?: boolean }) {
   const ready = usePlanReady();
   const room = useStudio((s) => s.room);
   const coverage = useStudio((s) => Math.round(coverageRatio(s.nodes, s.room) * 100));
@@ -164,14 +169,28 @@ export function StudioApp() {
   const setView = useStudio((s) => s.setView);
   const past = useStudio((s) => s.past.length);
   const future = useStudio((s) => s.future.length);
+  const nodes = useStudio((s) => s.nodes);
+  const placeItem = useStudio((s) => s.placeItem);
+  const replaceScene = useStudio((s) => s.replaceScene);
+  const layers = layersOf(nodes);
+  const tight = coverage > 42;
   const [board, setBoard] = useState(true);
   const [offer, setOffer] = useState(false);
+  const [shared, setShared] = useState(false);
+
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("plan");
+    if (!code) return;
+    const scene = decodePlan(code);
+    if (scene) replaceScene(scene);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("plan");
+    window.history.replaceState({}, "", url.pathname);
+  }, [replaceScene]);
 
   useEffect(() => {
     try {
-      const member = window.sessionStorage.getItem(MEMBER_KEY) === "1";
-      const seen = window.sessionStorage.getItem(OFFER_KEY) === "1";
-      setOffer(import.meta.env.DEV ? !seen : !member);
+      setOffer(window.sessionStorage.getItem(OFFER_KEY) !== "1");
     } catch {
       setOffer(true);
     }
@@ -183,8 +202,23 @@ export function StudioApp() {
     } catch {
       /* storage can be blocked in an embedded frame */
     }
-    if (name) useStudio.getState().applyCalls(presetCalls(name, useStudio.getState().room));
+    if (name) {
+      const site = SITES.find((item) => item.preset === name);
+      if (site) enterSite(site.name, site.kind, site.preset);
+    }
     setOffer(false);
+  }
+
+  async function sendRoom() {
+    const state = useStudio.getState();
+    const code = encodePlan({ room: state.room, floor: state.floor, walls: state.walls, lighting: state.lighting, nodes: state.nodes });
+    const url = `${window.location.origin}/studio?plan=${encodeURIComponent(code)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setShared(true);
+    } catch {
+      setShared(false);
+    }
   }
 
   useEffect(() => {
@@ -249,7 +283,9 @@ export function StudioApp() {
     <main className="flex h-dvh flex-col overflow-hidden bg-ink text-cream select-none">
       <header className="shrink-0 border-b border-line">
         <div className="flex items-center gap-3 px-4 py-3">
-          <Wordmark />
+          <Link to="/" aria-label="Sable Atelier">
+            <Wordmark />
+          </Link>
           <p className="hidden min-w-0 truncate text-sm text-muted sm:block" aria-live="polite">
             {ready ? lastLog || "Saved on this device" : "Restoring the plan"}
           </p>
@@ -264,10 +300,14 @@ export function StudioApp() {
             <Button tone="ghost" className="px-3" onClick={() => setBoard((open) => !open)} aria-label={board ? "Hide board" : "Show board"}>
               {board ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
             </Button>
+            <Button tone="ghost" className="px-3" onClick={() => void sendRoom()} disabled={!ready}>
+              {shared ? "Link copied" : "Send this room"}
+            </Button>
             <Button tone="brass" onClick={() => setArOpen(true)} disabled={!ready}>
               <Smartphone className="size-4" aria-hidden="true" />
               In your room
             </Button>
+            <UserButton />
           </div>
         </div>
         <div className="flex max-w-full gap-2 overflow-x-auto px-4 pb-3">
@@ -310,8 +350,24 @@ export function StudioApp() {
                 {space.name}
               </Button>
             ))}
-          <p className="flex shrink-0 items-center px-2 text-xs tabular-nums text-muted">
-            {spaceName} · {room.width.toFixed(1)} × {room.depth.toFixed(1)} m
+          <p className="flex shrink-0 items-center gap-2 px-2 text-xs text-muted">
+            <button type="button" className={layers.ambient ? "text-brass" : "underline"} onClick={() => layers.ambient || placeItem("pendant")}>
+              Ambient
+            </button>
+            <button type="button" className={layers.task ? "text-brass" : "underline"} onClick={() => layers.task || placeItem("desk-lamp")}>
+              Task
+            </button>
+            <button type="button" className={layers.accent ? "text-brass" : "underline"} onClick={() => layers.accent || placeItem("sconce")}>
+              Accent
+            </button>
+            {tight ? (
+              <button type="button" className="underline" onClick={() => useStudio.getState().applyCalls([{ tool: "optimizeLayoutForSpace" }])}>
+                Clear a path
+              </button>
+            ) : null}
+            <span className="tabular-nums">
+              {spaceName} · {room.width.toFixed(1)} × {room.depth.toFixed(1)} m
+            </span>
           </p>
         </div>
       </header>
@@ -324,6 +380,7 @@ export function StudioApp() {
           ) : (
             <StageHold label="Restoring the plan" />
           )}
+          {ready && offer && !trialEnded ? <StartSheet onOpen={openFromOffer} /> : null}
           {ready ? <Inspector /> : null}
         </div>
         <div className={board ? "min-h-0 flex-1 border-t border-line lg:w-96 lg:flex-none lg:border-t-0 lg:border-l" : "hidden"}>
@@ -333,7 +390,7 @@ export function StudioApp() {
       <Suspense fallback={null}>
         <ArDialog />
       </Suspense>
-      {offer ? <Offer onOpen={openFromOffer} /> : null}
+      {trialEnded ? <TrialLock /> : null}
     </main>
   );
 }

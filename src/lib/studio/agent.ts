@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { authMiddleware } from "@/lib/auth/middleware";
 import { extractJsonObject, parseCalls } from "@/lib/studio/calls";
 import { sanitizeScene } from "@/lib/studio/layout";
 import { interpretBrief } from "@/lib/studio/local-architect";
@@ -78,6 +79,7 @@ async function grokPlan(apiKey: string, scene: StudioScene, brief: string, histo
 }
 
 export const askArchitect = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
   .validator((input: unknown) => {
     if (!input || typeof input !== "object") throw new Error("Invalid request");
     const body = input as { brief?: unknown; scene?: unknown; history?: unknown };
@@ -99,6 +101,7 @@ export const askArchitect = createServerFn({ method: "POST" })
   });
 
 export const readRoomPhoto = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
   .validator((input: unknown) => {
     if (!input || typeof input !== "object") throw new Error("Invalid request");
     const body = input as { image?: unknown; scene?: unknown };
@@ -196,6 +199,7 @@ async function imagine(apiKey: string, prompt: string, quality: boolean): Promis
 }
 
 export const renderStill = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
   .validator((input: unknown) => {
     if (!input || typeof input !== "object") throw new Error("Invalid request");
     const body = input as { scene?: unknown; quality?: unknown };
